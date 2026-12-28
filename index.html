@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#000">
+<title>Bobby controller</title>
+<style>
+/* black and white like the cat, with the game's amber for a pressed button */
+*{box-sizing:border-box;margin:0;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;overscroll-behavior:none;touch-action:none}
+body{background:#000;color:#fff;font:600 16px/1.2 "Gill Sans","Avenir Next",system-ui,sans-serif}
+#pad{position:fixed;top:env(safe-area-inset-top);bottom:env(safe-area-inset-bottom);left:env(safe-area-inset-left);right:env(safe-area-inset-right)}
+.k{position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:rgba(255,255,255,.16);border:2px solid rgba(255,255,255,.5);color:inherit;font:inherit;text-align:center}
+.k i{font-style:normal;font-size:6.4vh;line-height:1}
+.k small{font-size:max(11px,3.3vh);white-space:nowrap}.d small{font-size:max(10px,2.9vh)}
+/* a colour for every button; near-black lettering reads on all of them */
+.k{background:var(--c);border-color:rgba(255,255,255,.6);color:#0b0b0b}
+[data-b="0"]{--c:#6ea8ff}[data-b="1"]{--c:#ff6b6b}[data-b="2"]{--c:#f58ac8}[data-b="3"]{--c:#5fd38d}
+[data-b="4"]{--c:#ffd84d}[data-b="5"]{--c:#b79cff}[data-b="6"]{--c:#ff9f43}[data-b="7"]{--c:#4fd6d2}[data-b="9"]{--c:#d9d9d9}
+[data-b="12"]{--c:#b5e655}[data-b="13"]{--c:#e0b48a}[data-b="14"]{--c:#8fd8ff}[data-b="15"]{--c:#ffb3a7}
+.k.down{background:#fff;border-color:var(--c);box-shadow:0 0 0 4px var(--c)}
+.sh{height:17vh;width:17vw;border-radius:14px;top:2vh}
+.face{width:20vh;height:20vh;border-radius:50%}
+.d{width:13vh;height:13vh;border-radius:10px}
+.d i{font-size:4.6vh}
+.st{position:absolute;width:34vh;height:34vh;margin:-17vh 0 0 -17vh;border-radius:50%;border:2px solid #fff;pointer-events:none;opacity:0}
+.st::after{content:"";position:absolute;width:15vh;height:15vh;left:calc(50% - 7.5vh);top:calc(50% - 7.5vh);border-radius:50%;background:#fff;transform:translate(var(--x,0),var(--y,0))}
+.st.on{opacity:.65}
+.hint{position:absolute;bottom:3vh;width:22vw;text-align:center;opacity:.55;font-size:max(12px,3.4vh);pointer-events:none}
+#state{position:absolute;left:43vw;right:43vw;top:19vh;text-align:center;font-size:max(12px,3.6vh);opacity:.85}
+#state.ok{color:#9fe08a}
+.cover{position:fixed;inset:0;z-index:5;background:#000;display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center;text-align:center;padding:24px;font-size:20px}
+.cover[hidden]{display:none}
+input{-webkit-user-select:text;user-select:text;font:600 26px/1 ui-monospace,Menlo,monospace;letter-spacing:.14em;text-transform:uppercase;text-align:center;width:min(320px,80vw);padding:12px;border-radius:8px;border:2px solid #fff;background:#fff;color:#000}
+.cover button{font:600 19px/1 inherit;padding:14px 30px;border:0;border-radius:8px;background:#fff;color:#000}
+#turn{display:none;z-index:6}
+@media (orientation:portrait){#turn{display:flex}#enter:not([hidden])~#turn{display:none}}
+</style>
+</head>
+<body>
+<div id="pad" role="application" aria-label="Game controller">
+  <span class="st" id="ls"></span><span class="st" id="rs"></span>
+  <span class="hint" style="left:4vw">Thumb here to walk</span>
+  <span class="hint" style="left:52vw">Drag here to look</span>
+  <button class="k sh" data-b="6" style="left:1vw"><i>L2</i><small>Focus, sense</small></button>
+  <button class="k sh" data-b="4" style="left:19.5vw"><i>L1</i><small>Next prey</small></button>
+  <button class="k sh" data-b="5" style="right:19.5vw"><i>R1</i><small>Hiss</small></button>
+  <button class="k sh" data-b="7" style="right:1vw"><i>R2</i><small>Run</small></button>
+  <button class="k" data-b="9" style="left:43vw;width:14vw;top:2vh;height:14vh;border-radius:10px"><small>OPTIONS</small><small>Map, pause</small></button>
+  <button class="k d" data-b="12" style="left:calc(23vw + 13vh);top:22vh"><i>&#9650;</i><small>Meow</small></button>
+  <button class="k d" data-b="14" style="left:23vw;top:35vh"><i>&#9664;</i><small>Choose</small></button>
+  <button class="k d" data-b="15" style="left:calc(23vw + 26vh);top:35vh"><i>&#9654;</i><small>Choose</small></button>
+  <button class="k d" data-b="13" style="left:calc(23vw + 13vh);top:48vh"><i>&#9660;</i><small>Friends</small></button>
+  <button class="k face" data-b="3" style="right:calc(2vw + 19vh);top:23vh"><i>&#9651;</i><small>His face</small></button>
+  <button class="k face" data-b="2" style="right:calc(2vw + 38vh);top:44vh"><i>&#9633;</i><small id="l2">Swipe</small></button>
+  <button class="k face" data-b="1" style="right:2vw;top:44vh"><i>&#9675;</i><small id="l1">Eat, use</small></button>
+  <button class="k face" data-b="0" style="right:calc(2vw + 19vh);top:65vh"><i>&#10005;</i><small>Creep<br>pounce</small></button>
+  <p id="state" role="status">Connecting...</p>
+</div>
+<div class="cover" id="enter" hidden>
+  <p>Type the code on the game's screen</p>
+  <form><input id="code" maxlength="11" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Code"><p><button>Connect</button></p></form>
+</div>
+<div class="cover" id="turn"><p>Turn your phone sideways</p></div>
+<script>
+"use strict";
+const RELAY = "https://ppng.io",
+  ICE = { iceServers: [{ urls: "stun:stun.cloudflare.com:3478" }] },
+  $ = (s) => document.querySelector(s);
+const clean = (s) => s.toUpperCase().replace(/[^2-9A-HJ-NP-Z]/g, "").slice(0, 10);
+let code = clean(location.hash.slice(1)),
+  pc = null,
+  ch = null,
+  stop = null,
+  heard = 0,
+  began = 0,
+  tries = 0,
+  buttons = 0;
+const axes = [0, 0, 0, 0];
+
+// ── the link. The phone makes the offer, the game answers; both wait on the relay, which keeps nothing.
+const say = (t, ok) => {
+  $("#state").textContent = t;
+  $("#state").classList.toggle("ok", !!ok);
+};
+const gathered = (c) =>
+  new Promise((done) => {
+    if (c.iceGatheringState === "complete") return done();
+    c.addEventListener("icegatheringstatechange", () => c.iceGatheringState === "complete" && done());
+    setTimeout(done, 2000);
+  });
+const linked = () => ch && ch.readyState === "open" && performance.now() - heard < 3000;
+function send() {
+  if (ch && ch.readyState === "open" && !document.hidden) ch.send(JSON.stringify({ b: buttons, a: axes }));
+}
+function drop() {
+  if (stop) stop.abort();
+  if (pc) pc.close();
+  stop = pc = ch = null;
+  heard = 0;
+}
+// the relay (piping-server) stores nothing: the POST waits until the game takes it, and the GET waits for the game's answer
+async function connect() {
+  drop();
+  if (code.length !== 10) return void ($("#enter").hidden = false);
+  began = performance.now();
+  tries++;
+  say("Looking for the game...");
+  const c = (pc = new RTCPeerConnection(ICE)),
+    { signal } = (stop = new AbortController());
+  ch = c.createDataChannel("pad");
+  ch.onopen = () => {
+    heard = performance.now();
+    tries = 0;
+    send();
+  };
+  ch.onmessage = (e) => {
+    heard = performance.now();
+    try {
+      const m = JSON.parse(e.data);
+      if (m.v && navigator.vibrate) navigator.vibrate(Math.min(m.v, 600));
+      if (m.l) {
+        $("#l1").textContent = String(m.l[1] || "Eat, use").slice(0, 14);
+        $("#l2").textContent = String(m.l[2] || "Swipe").slice(0, 14);
+      }
+    } catch {}
+  };
+  try {
+    await c.setLocalDescription(await c.createOffer());
+    await gathered(c);
+    if (c !== pc) return;
+    const n = Math.random().toString(36).slice(2, 12);
+    fetch(`${RELAY}/bbpad-${code}g`, { method: "POST", body: JSON.stringify({ n, sdp: c.localDescription.sdp }), signal }).catch(() => {});
+    const m = await (await fetch(`${RELAY}/bbpad-${code}a${n}`, { signal })).json();
+    await c.setRemoteDescription({ type: "answer", sdp: m.sdp });
+  } catch {
+    if (c === pc) say("Cannot reach the link. Is the internet on?");
+  }
+}
+// a steady beat so the game knows the phone is awake; a lost link is tried again, less often each time so the relay is not leant on
+setInterval(() => {
+  if (document.hidden || code.length !== 10) return;
+  if (linked()) return void (send(), say("Connected", true));
+  const wait = Math.min(30000, 5000 * 2 ** Math.max(0, tries - 1));
+  if (performance.now() - began <= wait) return void (tries > 1 && say("Still looking. Is the code on the game's screen?"));
+  if (tries >= 12) return say("Not found. Tap here to try again.");
+  connect();
+}, 100);
+$("#state").onclick = () => {
+  tries = 0;
+  connect();
+};
+
+// ── thumbs. A finger on a button holds it, and may slide to the next; a finger anywhere else is a stick that starts where it lands.
+const fingers = new Map(),
+  keys = [...document.querySelectorAll("[data-b]")],
+  R = () => innerHeight * 0.13; // how far a thumb travels for full tilt
+const keyAt = (x, y) => document.elementFromPoint(x, y)?.closest("[data-b]") || null;
+function paint() {
+  let mask = 0;
+  const on = new Set(),
+    stick = [null, null];
+  axes.fill(0);
+  for (const f of fingers.values()) {
+    if (f.key) on.add(f.key);
+    else if (f.side !== null) stick[f.side] = f;
+  }
+  for (const k of keys) {
+    const d = on.has(k);
+    k.classList.toggle("down", d);
+    if (d) mask |= 1 << +k.dataset.b;
+  }
+  stick.forEach((f, i) => {
+    const el = $(i ? "#rs" : "#ls");
+    el.classList.toggle("on", !!f);
+    if (!f) return;
+    let dx = (f.x - f.x0) / R(),
+      dy = (f.y - f.y0) / R();
+    const l = Math.hypot(dx, dy);
+    if (l > 1) (dx /= l), (dy /= l);
+    axes[i * 2] = Math.round(dx * 100);
+    axes[i * 2 + 1] = Math.round(dy * 100);
+    const o = $("#pad").getBoundingClientRect();
+    el.style.left = f.x0 - o.left + "px";
+    el.style.top = f.y0 - o.top + "px";
+    el.style.setProperty("--x", dx * R() + "px");
+    el.style.setProperty("--y", dy * R() + "px");
+  });
+  if (mask & ~buttons && navigator.vibrate) navigator.vibrate(8);
+  buttons = mask;
+  send();
+}
+function release() {
+  fingers.clear();
+  paint();
+}
+$("#pad").addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  if (e.target.closest("#state")) return;
+  const key = e.target.closest("[data-b]"),
+    side = e.clientX < innerWidth / 2 ? 0 : 1;
+  const taken = [...fingers.values()].some((f) => !f.key && f.side === side);
+  fingers.set(e.pointerId, { key, side: key || taken ? null : side, slide: !!key, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY });
+  paint();
+});
+addEventListener("pointermove", (e) => {
+  const f = fingers.get(e.pointerId);
+  if (!f) return;
+  f.x = e.clientX;
+  f.y = e.clientY;
+  if (f.slide) f.key = keyAt(e.clientX, e.clientY);
+  paint();
+});
+for (const t of ["pointerup", "pointercancel"])
+  addEventListener(t, (e) => {
+    if (fingers.delete(e.pointerId)) paint();
+  });
+for (const t of ["contextmenu", "gesturestart", "dblclick"]) addEventListener(t, (e) => e.preventDefault());
+
+// ── sleeping and waking. Going away lets go of everything and tells the game; coming back picks the link up again.
+let lock = null;
+const awake = async () => {
+  try {
+    if (!lock || lock.released) lock = await navigator.wakeLock?.request("screen");
+  } catch {}
+};
+const away = () => {
+  fingers.clear();
+  buttons = 0;
+  axes.fill(0);
+  if (ch && ch.readyState === "open") ch.send('{"z":1}');
+};
+addEventListener("pointerup", awake);
+addEventListener("visibilitychange", () => {
+  if (document.hidden) return away();
+  release();
+  tries = 0;
+  began = 0;
+  awake();
+});
+addEventListener("pagehide", away);
+addEventListener("blur", release);
+addEventListener("resize", release);
+// Android can fill the screen; iPhone Safari cannot, and needs no asking
+addEventListener("pointerup", () => {
+  if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().then(() => screen.orientation?.lock?.("landscape").catch(() => {}), () => {});
+}, { once: true });
+
+$("form").onsubmit = (e) => {
+  e.preventDefault();
+  code = clean($("#code").value);
+  if (code.length !== 10) return;
+  $("#enter").hidden = true;
+  history.replaceState(null, "", "#" + code);
+  tries = 0;
+  connect();
+};
+addEventListener("hashchange", () => {
+  code = clean(location.hash.slice(1));
+  $("#enter").hidden = true;
+  tries = 0;
+  connect();
+});
+connect();
+awake();
+</script>
+</body>
+</html>
