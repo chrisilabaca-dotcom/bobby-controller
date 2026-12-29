@@ -82,7 +82,10 @@ let code = clean(location.hash.slice(1)),
   began = 0,
   tries = 0,
   buttons = 0;
-const axes = [0, 0, 0, 0];
+const axes = [0, 0, 0, 0],
+  look = [0, 0, Math.floor(Math.random() * 1e9)]; // the whole drag so far, in thousandths of the pad's width, and which page load this is
+let told = 0,
+  toldButtons = 0;
 
 // the long way round: where no direct link opens, the same small messages cross a public MQTT broker
 function wire(sub, got) {
@@ -141,7 +144,12 @@ const tell = (m) => {
   else if (performance.now() - began > 3000) far?.(`bbpad/${code}/g`, m);
 };
 function send() {
-  if (!document.hidden) tell(JSON.stringify({ b: buttons, a: axes }));
+  if (document.hidden) return;
+  // the long way takes some thirty messages a second, not one for every twitch of a thumb
+  if (!direct() && buttons === toldButtons && performance.now() - told < 33) return;
+  told = performance.now();
+  toldButtons = buttons;
+  tell(JSON.stringify({ b: buttons, a: axes, k: [Math.round(look[0]), Math.round(look[1]), look[2]] }));
 }
 function hear(data) {
   heard = performance.now();
@@ -232,8 +240,7 @@ function paint() {
       dy = (f.y - f.y0) / R();
     const l = Math.hypot(dx, dy);
     if (l > 1) (dx /= l), (dy /= l);
-    axes[i * 2] = Math.round(dx * 100);
-    axes[i * 2 + 1] = Math.round(dy * 100);
+    if (!i) ((axes[0] = Math.round(dx * 100)), (axes[1] = Math.round(dy * 100)));
     const o = $("#pad").getBoundingClientRect();
     if (!i) ((el.style.left = f.x0 - o.left + "px"), (el.style.top = f.y0 - o.top + "px"));
     el.style.setProperty("--x", dx * R() + "px");
@@ -253,9 +260,8 @@ $("#pad").addEventListener("pointerdown", (e) => {
   const key = e.target.closest("[data-b]"),
     cam = e.target.closest("#cam"),
     side = cam ? 1 : e.clientX < innerWidth / 2 ? 0 : null;
-  const c = cam?.getBoundingClientRect(),
-    x0 = c ? c.left + c.width / 2 : e.clientX,
-    y0 = c ? c.top + c.height / 2 : e.clientY;
+  const x0 = e.clientX,
+    y0 = e.clientY;
   const taken = [...fingers.values()].some((f) => !f.key && f.side === side);
   fingers.set(e.pointerId, { key, side: key || taken ? null : side, slide: !!key, x0, y0, x: e.clientX, y: e.clientY });
   paint();
@@ -263,6 +269,11 @@ $("#pad").addEventListener("pointerdown", (e) => {
 addEventListener("pointermove", (e) => {
   const f = fingers.get(e.pointerId);
   if (!f) return;
+  if (f.side === 1) {
+    const w = $("#cam").offsetWidth || 1;
+    look[0] += ((e.clientX - f.x) / w) * 1000;
+    look[1] += ((e.clientY - f.y) / w) * 1000;
+  }
   f.x = e.clientX;
   f.y = e.clientY;
   if (f.slide) f.key = keyAt(e.clientX, e.clientY);
