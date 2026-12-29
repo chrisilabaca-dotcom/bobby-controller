@@ -19,7 +19,7 @@ body{background:#000;color:#fff;font:600 16px/1.2 "Gill Sans","Avenir Next",syst
 /* a colour for every button; near-black lettering reads on all of them */
 .k{background:var(--c);border-color:rgba(255,255,255,.6);color:#0b0b0b}
 [data-b="0"]{--c:#6ea8ff}[data-b="1"]{--c:#ff6b6b}[data-b="2"]{--c:#f58ac8}[data-b="3"]{--c:#5fd38d}
-[data-b="4"]{--c:#ffd84d}[data-b="5"]{--c:#b79cff}[data-b="6"]{--c:#ff9f43}[data-b="7"]{--c:#4fd6d2}[data-b="9"]{--c:#d9d9d9}
+[data-b="4"]{--c:#ffd84d}[data-b="5"]{--c:#b79cff}[data-b="6"]{--c:#ff9f43}[data-b="7"]{--c:#4fd6d2}[data-b="9"]{--c:#d9d9d9}[data-b="11"]{--c:#f0f07a}
 [data-b="12"]{--c:#b5e655}[data-b="13"]{--c:#e0b48a}[data-b="14"]{--c:#8fd8ff}[data-b="15"]{--c:#ffb3a7}
 .k.down{background:#fff;border-color:var(--c);box-shadow:0 0 0 4px var(--c)}
 .sh{height:16cqh;width:16cqw;border-radius:14px;top:2cqh}
@@ -51,7 +51,8 @@ input{-webkit-user-select:text;user-select:text;font:600 26px/1 ui-monospace,Men
   <button class="k sh" data-b="4" style="left:18cqw"><i>L1</i><small>Next prey</small></button>
   <button class="k sh" data-b="5" style="right:18cqw"><i>R1</i><small>Hiss</small></button>
   <button class="k sh" data-b="7" style="right:1cqw"><i>R2</i><small>Run</small></button>
-  <button class="k" data-b="9" style="left:44cqw;width:12cqw;top:2cqh;height:13cqh;border-radius:10px"><small>OPTIONS</small><small>Map, pause</small></button>
+  <button class="k" data-b="9" style="left:37cqw;width:12cqw;top:2cqh;height:13cqh;border-radius:10px"><small>OPTIONS</small><small>Map, pause</small></button>
+  <button class="k" data-b="11" style="left:51cqw;width:12cqw;top:2cqh;height:13cqh;border-radius:10px"><small>EYES</small><small>His view</small></button>
   <button class="k d" data-b="12" style="left:calc(50cqw - 5.5cqh);top:25cqh"><i>&#9650;</i><small>Meow</small></button>
   <button class="k d" data-b="14" style="left:calc(50cqw - 16.5cqh);top:36cqh"><i>&#9664;</i><small>Choose</small></button>
   <button class="k d" data-b="15" style="left:calc(50cqw + 5.5cqh);top:36cqh"><i>&#9654;</i><small>Choose</small></button>
@@ -83,6 +84,43 @@ let code = clean(location.hash.slice(1)),
   buttons = 0;
 const axes = [0, 0, 0, 0];
 
+// the long way round: where no direct link opens, the same small messages cross a public MQTT broker
+function wire(sub, got) {
+  const T = new TextEncoder(),
+    str = (s) => [s.length >> 8, s.length & 255, ...T.encode(s)],
+    pkt = (h, body) => {
+      const len = [];
+      let n = body.length;
+      do (len.push((n % 128) | (n > 127 ? 128 : 0)), (n >>= 7));
+      while (n);
+      return new Uint8Array([h, ...len, ...body]);
+    };
+  let ws;
+  const up = () => ws.readyState === 1;
+  (function open() {
+    ws = new WebSocket("wss://broker.emqx.io:8084/mqtt", "mqtt");
+    ws.binaryType = "arraybuffer";
+    const ping = setInterval(() => up() && ws.send(new Uint8Array([0xc0, 0])), 30000);
+    ws.onopen = () => ws.send(pkt(0x10, [...str("MQTT"), 4, 2, 0, 60, ...str("bbpad" + Math.random().toString(36).slice(2, 12))]));
+    ws.onmessage = (e) => {
+      const b = new Uint8Array(e.data);
+      for (let i = 0; i < b.length; ) {
+        const h = b[i++];
+        let n = 0,
+          s = 0,
+          d;
+        do ((d = b[i++]), (n |= (d & 127) << s), (s += 7));
+        while (d & 128);
+        const p = b.subarray(i, (i += n));
+        if (h >> 4 === 2) ws.send(pkt(0x82, [0, 1, ...str(sub), 0]));
+        else if (h >> 4 === 3) got(new TextDecoder().decode(p.subarray(2 + ((p[0] << 8) | p[1]))));
+      }
+    };
+    ws.onclose = () => (clearInterval(ping), setTimeout(open, 3000));
+  })();
+  return (topic, s) => up() && ws.send(pkt(0x30, [...str(topic), ...T.encode(s)]));
+}
+
 // ── the link. The phone makes the offer, the game answers; both wait on the relay, which keeps nothing.
 const say = (t, ok) => {
   $("#state").textContent = t;
@@ -94,9 +132,27 @@ const gathered = (c) =>
     c.addEventListener("icegatheringstatechange", () => c.iceGatheringState === "complete" && done());
     setTimeout(done, 2000);
   });
-const linked = () => ch && ch.readyState === "open" && performance.now() - heard < 3000;
+const direct = () => ch && ch.readyState === "open",
+  linked = () => heard && performance.now() - heard < 3000;
+let far = null;
+// direct when it can be; after three seconds without, the long way
+const tell = (m) => {
+  if (direct()) ch.send(m);
+  else if (performance.now() - began > 3000) far?.(`bbpad/${code}/g`, m);
+};
 function send() {
-  if (ch && ch.readyState === "open" && !document.hidden) ch.send(JSON.stringify({ b: buttons, a: axes }));
+  if (!document.hidden) tell(JSON.stringify({ b: buttons, a: axes }));
+}
+function hear(data) {
+  heard = performance.now();
+  try {
+    const m = JSON.parse(data);
+    if (m.v && navigator.vibrate) navigator.vibrate(Math.min(m.v, 600));
+    if (m.l) {
+      $("#l1").textContent = String(m.l[1] || "Eat, use").slice(0, 14);
+      $("#l2").textContent = String(m.l[2] || "Swipe").slice(0, 14);
+    }
+  } catch {}
 }
 function drop() {
   if (stop) stop.abort();
@@ -111,6 +167,7 @@ async function connect() {
   began = performance.now();
   tries++;
   say("Looking for the game...");
+  far ||= wire(`bbpad/${code}/p`, hear);
   const c = (pc = new RTCPeerConnection(ICE)),
     { signal } = (stop = new AbortController());
   ch = c.createDataChannel("pad");
@@ -119,17 +176,7 @@ async function connect() {
     tries = 0;
     send();
   };
-  ch.onmessage = (e) => {
-    heard = performance.now();
-    try {
-      const m = JSON.parse(e.data);
-      if (m.v && navigator.vibrate) navigator.vibrate(Math.min(m.v, 600));
-      if (m.l) {
-        $("#l1").textContent = String(m.l[1] || "Eat, use").slice(0, 14);
-        $("#l2").textContent = String(m.l[2] || "Swipe").slice(0, 14);
-      }
-    } catch {}
-  };
+  ch.onmessage = (e) => hear(e.data);
   try {
     await c.setLocalDescription(await c.createOffer());
     await gathered(c);
@@ -146,6 +193,7 @@ async function connect() {
 setInterval(() => {
   if (document.hidden || code.length !== 10) return;
   if (linked()) return void (send(), say("Connected", true));
+  if (!direct()) send();
   const wait = Math.min(30000, 5000 * 2 ** Math.max(0, tries - 1));
   if (performance.now() - began <= wait) return void (tries > 1 && say("Still looking. Is the code on the game's screen?"));
   if (tries >= 12) return say("Not found. Tap here to try again.");
@@ -237,7 +285,7 @@ const away = () => {
   fingers.clear();
   buttons = 0;
   axes.fill(0);
-  if (ch && ch.readyState === "open") ch.send('{"z":1}');
+  tell('{"z":1}');
 };
 addEventListener("pointerup", awake);
 addEventListener("visibilitychange", () => {
@@ -259,17 +307,10 @@ $("form").onsubmit = (e) => {
   e.preventDefault();
   code = clean($("#code").value);
   if (code.length !== 10) return;
-  $("#enter").hidden = true;
   history.replaceState(null, "", "#" + code);
-  tries = 0;
-  connect();
+  location.reload();
 };
-addEventListener("hashchange", () => {
-  code = clean(location.hash.slice(1));
-  $("#enter").hidden = true;
-  tries = 0;
-  connect();
-});
+addEventListener("hashchange", () => location.reload());
 connect();
 awake();
 </script>
